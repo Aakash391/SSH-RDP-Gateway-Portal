@@ -1,0 +1,2 @@
+.env
+postgres/init/001-guacamole.sql
