@@ -1,4 +1,9 @@
 services:
+
+  # ======================================
+  # 1. LDAP - Identity Provider
+  # ======================================
+
   openldap:
     image: osixia/openldap:1.5.0
     hostname: openldap
@@ -17,9 +22,194 @@ services:
     networks:
       - identity-network
 
+    restart: unless-stopped
+
+  # ======================================
+  # 2. PostgreSQL - Application Storage
+  # ======================================
+
+  postgres:
+    image: postgres:16
+    hostname: postgres
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+    networks:
+      - backend-network
+
+    restart: unless-stopped
+
+  # ======================================
+  # 3. Guacamole Proxy Daemon
+  # ======================================
+
+  guacd:
+    image: guacamole/guacd:1.6.0
+    hostname: guacd
+
+    networks:
+      - backend-network
+      - target-network
+
+    restart: unless-stopped
+
+  # ======================================
+  # 4. Guacamole Web Application
+  # ======================================
+
+  guacamole:
+    image: guacamole/guacamole:1.6.0
+    hostname: guacamole
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      openldap:
+        condition: service_started
+      guacd:
+        condition: service_started
+
+    environment:
+
+      # guacd configuration
+      GUACD_HOSTNAME: guacd
+      GUACD_PORT: 4822
+
+      # PostgreSQL configuration
+      POSTGRESQL_ENABLED: "true"
+      POSTGRESQL_HOSTNAME: postgres
+      POSTGRESQL_PORT: 5432
+      POSTGRESQL_DATABASE: ${POSTGRES_DB}
+      POSTGRESQL_USERNAME: ${POSTGRES_USER}
+      POSTGRESQL_PASSWORD: ${POSTGRES_PASSWORD}
+
+      POSTGRESQL_USER_REQUIRED: "false"
+      POSTGRESQL_AUTO_CREATE_ACCOUNTS: "false"
+
+      # LDAP configuration
+      LDAP_ENABLED: "true"
+      LDAP_HOSTNAME: openldap
+      LDAP_PORT: 389
+      LDAP_ENCRYPTION_METHOD: none
+
+      LDAP_USER_BASE_DN: ou=users,dc=gateway,dc=local
+      LDAP_USERNAME_ATTRIBUTE: uid
+      LDAP_USER_SEARCH_FILTER: "(objectClass=inetOrgPerson)"
+
+      LDAP_GROUP_BASE_DN: ou=groups,dc=gateway,dc=local
+      LDAP_GROUP_NAME_ATTRIBUTE: cn
+      LDAP_GROUP_SEARCH_FILTER: "(objectClass=groupOfNames)"
+
+      LDAP_MEMBER_ATTRIBUTE: member
+      LDAP_MEMBER_ATTRIBUTE_TYPE: dn
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    networks:
+      - frontend-network
+      - identity-network
+      - backend-network
+
+    restart: unless-stopped
+
+  # ======================================
+  # 5. Linux SSH Server 1
+  # ======================================
+
+  ssh-server-1:
+    build:
+      context: ./targets/ssh
+
+    hostname: ssh-server-1
+
+    environment:
+      NPA_PASSWORD: ${SSH1_NPA_PASSWORD}
+
+    networks:
+      - target-network
+
+    restart: unless-stopped
+
+  # ======================================
+  # 6. Linux SSH Server 2
+  # ======================================
+
+  ssh-server-2:
+    build:
+      context: ./targets/ssh
+
+    hostname: ssh-server-2
+
+    environment:
+      NPA_PASSWORD: ${SSH2_NPA_PASSWORD}
+
+    networks:
+      - target-network
+
+    restart: unless-stopped
+
+  # ======================================
+  # 7. Linux RDP Desktop
+  # ======================================
+
+  linux-desktop:
+    build:
+      context: ./targets/rdp
+
+    hostname: linux-desktop
+
+    environment:
+      NPA_PASSWORD: ${RDP_NPA_PASSWORD}
+
+    networks:
+      - target-network
+
+    shm_size: "512m"
+
+    restart: unless-stopped
+
+# ========================================
+# Network Segmentation
+# ========================================
+
 networks:
+  frontend-network:
+    driver: bridge
+    internal: false
+
   identity-network:
+    driver: bridge
+    internal: true
+
+  backend-network:
+    driver: bridge
+    internal: true
+
+  target-network:
+    driver: bridge
+    internal: true
+
+# ========================================
+# Persistent Storage
+# ========================================
 
 volumes:
   ldap-data:
   ldap-config:
+  postgres-data:
