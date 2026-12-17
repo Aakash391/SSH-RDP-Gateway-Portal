@@ -11,7 +11,9 @@ services:
     environment:
       LDAP_ORGANISATION: "Gateway Lab"
       LDAP_DOMAIN: "gateway.local"
-      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD}
+      LDAP_ADMIN_PASSWORD: ${LDAP_ADMIN_PASSWORD:?Required}
+      LDAP_BOB_PASSWORD: ${LDAP_BOB_PASSWORD:?Required}
+      LDAP_ALICE_PASSWORD: ${LDAP_ALICE_PASSWORD:?Required}
       LDAP_TLS: "false"
 
     volumes:

@@ -1,2 +1,10 @@
+# Environment variables and credentials
 .env
+.env.*
+!.env.example
+
+# LDAP backups and local credential files
+ldap-config-backup.ldif
+
+# Generated database schema
 postgres/init/001-guacamole.sql
