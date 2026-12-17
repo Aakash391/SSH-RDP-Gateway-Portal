@@ -387,7 +387,7 @@ The result should include the SSH access group associated with the authenticated
 
 ### 9. Configure Remote Connections and Access Permissions
 
-Access the Apache Guacamole administration interface and configure the required remote connections if they have not already been provisioned.
+Access the Apache Guacamole administration interface using the administrative credentials and configure the required remote connections.
 
 #### Connection Configuration
 
@@ -397,24 +397,84 @@ Access the Apache Guacamole administration interface and configure the required 
 | Linux Server 2 | SSH | `ssh-server-2` | 22 |
 | Linux Desktop | RDP | `linux-desktop` | 3389 |
 
-Configure each connection with the corresponding non-personal account credentials.
+Configure each connection with the corresponding non-personal account credentials defined in `.env`.
 
 Target hostnames are resolved through Docker's internal service discovery mechanism.
 
-#### Group-Based Permissions
+Ensure that the connection names and protocols match those defined in `rbac.sql`.
 
-Create or verify the corresponding authorization groups in Guacamole:
+#### Configure Role-Based Access Control
+
+After creating the required remote connections, execute the `rbac.sql` script from the repository root.
+
+**Linux / macOS**
+
+```bash
+docker compose exec -T postgres psql \
+    -U guacamole_user \
+    -d guacamole_db \
+    -v ON_ERROR_STOP=1 \
+    < postgres/rbac.sql
+```
+
+**Windows PowerShell**
+
+```powershell
+Get-Content -Raw postgres/rbac.sql |
+    docker compose exec -T postgres psql -U guacamole_user -d guacamole_db -v ON_ERROR_STOP=1
+```
+
+The script performs the following operations:
+
+- Creates database-side references to the existing LDAP groups.
+- Registers the groups within Guacamole's user-group permission model.
+- Assigns group-based connection permissions.
+
+The resulting access permissions are:
 
 | Group | Connection Permissions |
 |---|---|
 | SSH Users | READ permission on Linux Server 1 and Linux Server 2 |
 | Desktop Users | READ permission on Linux Desktop |
 
-The group identifiers configured in Guacamole must match the group identifiers resolved from OpenLDAP.
+The group identifiers configured in PostgreSQL must match the group identifiers resolved from OpenLDAP.
 
 User identities and group memberships remain managed through LDAP. Direct user-level connection permissions are not required.
 
-If the repository includes database initialization scripts for connection and permission provisioning, verify the provisioned configuration instead of recreating it manually.
+**The RBAC script must be executed after creating the remote connections**, as permission assignments reference existing connection records in PostgreSQL.
+
+#### Verify Access Permissions
+
+Connect to PostgreSQL:
+
+```bash
+docker compose exec postgres psql -U guacamole_user -d guacamole_db
+```
+
+Verify the configured group-based permissions:
+
+```sql
+SELECT
+    e.name AS group_name,
+    c.connection_name,
+    c.protocol,
+    p.permission
+FROM guacamole_connection_permission p
+JOIN guacamole_entity e
+    ON p.entity_id = e.entity_id
+JOIN guacamole_connection c
+    ON c.connection_id = p.connection_id
+WHERE e.type = 'USER_GROUP'
+ORDER BY e.name, c.connection_name;
+```
+
+The expected permission configuration is:
+
+| Group | Connection | Protocol | Permission |
+|---|---|---|---|
+| Desktop Users | Linux Desktop | rdp | READ |
+| SSH Users | Linux Server 1 | ssh | READ |
+| SSH Users | Linux Server 2 | ssh | READ |
 
 For fresh database installations using Guacamole's standard schema, the initial administrative account must be secured before exposing the gateway to users.
 
